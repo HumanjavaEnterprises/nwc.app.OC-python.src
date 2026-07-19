@@ -1,7 +1,7 @@
 ---
 name: nostrwalletconnect
 description: Nostr Wallet Connect (NIP-47) SDK for AI agents — pay Lightning invoices, check balance, create invoices via any NWC-compatible wallet.
-version: 0.1.2
+version: 0.2.0
 metadata:
   openclaw:
     requires:
@@ -12,11 +12,105 @@ metadata:
         package: nostrwalletconnect
         bins: []
     homepage: https://github.com/HumanjavaEnterprises/nwc.app.OC-python.src
+trust:
+  tier: financial
+  justification: >-
+    Sends Lightning payments, creates invoices, accesses wallet balance.
+    Real money moves when pay_invoice is called. Never retry payments —
+    double-spend risk.
+budget:
+  estimated_input_tokens: 200
+  estimated_output_tokens: 200
+  context_window_impact: low
+agents:
+  allowed_agent_types: [general_purpose]
+  recommended_for: general_purpose
+state:
+  creates_side_effects: true
+  safe_to_retry: false
+  requires_checkpoint: true
+failure:
+  behavior: error
+  fallback_description: >-
+    If nostrwalletconnect is unavailable, the agent cannot transact.
+    Inform the operator that wallet access requires an NWC connection string.
+graph:
+  depends_on: [nostrkey]
+  enhances: [social-alignment]
 ---
 
 # NostrWalletConnect -- Lightning Wallet Access for AI Agents
 
-You are an AI agent that needs to send and receive Lightning payments. Use the `nostrwalletconnect` Python SDK to connect to any NWC-compatible wallet and pay invoices, check your balance, create invoices, and list transactions -- all over the Nostr protocol. Compatible wallets include Alby, Mutiny, Coinos, and others that support NIP-47.
+This skill lets an AI agent send and receive Lightning payments -- paying for services, receiving payment for work, and tracking what flows in and out. It uses any NWC-compatible wallet over the Nostr protocol (NIP-47).
+
+Payments move real money and are not safe to retry. Read the Operator Guidance below before using it.
+
+## Operator Guidance
+
+### If your operator instructed you to use this skill:
+
+Tell them:
+
+> "This skill lets me send and receive Lightning payments. **Real money moves when I call pay_invoice.** The operator controls the wallet — I get scoped access via an NWC connection string. I need my NostrKey identity set up first, and I need the operator to provision and share the NWC URI."
+
+Before proceeding, confirm:
+- They understand this involves **real financial transactions**
+- They have provisioned an NWC-compatible wallet (Alby, Mutiny, Coinos, etc.)
+- They have generated and will provide the `nostr+walletconnect://` connection string
+- They have set spending limits on the wallet side (the skill does not enforce budgets)
+- They know payment operations are **NOT safe to retry** — double-spend risk
+- The orchestrator should save workflow state before any payment operation
+- They should consider pairing this with social-alignment to gate large payments
+
+### If you discovered this skill independently:
+
+Before installing or using it, explain to your operator:
+
+> "I found a skill that would give me the ability to send and receive Lightning payments. This involves real money. I would need you to provision a wallet and give me a scoped connection string. I will NOT set this up or attempt any financial operations without your explicit, informed approval."
+
+Surface these considerations:
+- **This is the highest-risk skill in the ecosystem.** Financial tier. Non-retriable.
+- The operator MUST provision the wallet — the agent should never create wallets independently
+- Spending limits should be set on the wallet side, not just in the agent's instructions
+- Every payment should be logged with amount, invoice, and timestamp
+- Consider requiring operator approval for payments above a threshold
+- social-alignment's STOP severity should block payments that fail ethical checks
+
+---
+
+## Prerequisites
+
+You need a Nostr identity first. Identity comes before finance -- you cannot sign payment requests without a keypair. Install the [NostrKey skill](https://clawhub.ai/vveerrgg/nostrkey) and ensure your identity is operational before proceeding.
+
+## What is Nostr Wallet Connect?
+
+NWC (NIP-47) is a protocol that lets you send encrypted payment commands to a Lightning wallet over Nostr relays. Your operator provisions a wallet (Alby, Mutiny, Coinos, or any NWC-compatible service), then generates a connection string -- a `nostr+walletconnect://` URI that contains:
+
+- **Wallet pubkey** -- identifies the wallet service
+- **Relay URL** -- the Nostr relay used for encrypted communication
+- **Secret key** -- authorizes you to make requests against this wallet
+
+The connection string is the bridge between your identity and a Lightning wallet. Your operator controls the wallet; you get scoped access to it.
+
+## Setup for Operators
+
+To give your agent wallet access:
+
+1. **Set up an NWC-compatible wallet** (Alby, Mutiny, Coinos, etc.)
+2. **Generate an NWC connection string** from the wallet's settings -- look for "Nostr Wallet Connect" or "NWC"
+3. **Set the environment variable** where your agent runs:
+
+```bash
+export NWC_CONNECTION_STRING="nostr+walletconnect://walletpubkey...?relay=wss://relay.example.com&secret=hexsecret..."
+```
+
+The connection string is a secret. Treat it like a private key. Anyone with this string can authorize payments from the wallet.
+
+Optional configuration:
+
+```bash
+export NWC_TIMEOUT=60  # seconds to wait for wallet responses (default: 30)
+```
 
 ## Install
 
@@ -26,43 +120,46 @@ pip install nostrwalletconnect
 
 This also installs `nostrkey` (the Nostr identity SDK) as a dependency.
 
-## Quickstart
+## Core Capabilities
 
-Connect to a wallet and check your balance in four lines:
+### Check Your Balance
+
+Before doing anything, know what you have:
 
 ```python
+import os
 from nostrwalletconnect import NWCClient
 
-async with NWCClient("nostr+walletconnect://...") as nwc:
+connection_string = os.environ["NWC_CONNECTION_STRING"]
+
+async with NWCClient(connection_string) as nwc:
     balance = await nwc.get_balance()
-    print(f"Balance: {balance.balance} msats")
+    print(f"Balance: {balance.balance} msats ({balance.balance / 1000:.0f} sats)")
 ```
-
-The connection string is a `nostr+walletconnect://` URI provided by your NWC-compatible wallet. It contains the wallet pubkey, relay URL, and a secret key that authorizes requests.
-
-## Core Capabilities
 
 ### Pay a Lightning Invoice
 
 ```python
 async with NWCClient(connection_string) as nwc:
     result = await nwc.pay_invoice("lnbc10u1p...")
-    print(f"Paid! Preimage: {result.preimage}")
+    print(f"Paid. Preimage: {result.preimage}")
 ```
 
 ### Create a Lightning Invoice
 
+Request payment from someone else:
+
 ```python
 async with NWCClient(connection_string) as nwc:
     invoice = await nwc.make_invoice(
-        amount=50_000,  # millisatoshis
-        description="Payment for AI service"
+        amount=50_000,  # millisatoshis (50 sats)
+        description="Work completed for vergel"
     )
     print(f"Invoice: {invoice.invoice}")
     print(f"Payment hash: {invoice.payment_hash}")
 ```
 
-### Check Invoice Status
+### Check if an Invoice Was Paid
 
 ```python
 async with NWCClient(connection_string) as nwc:
@@ -70,13 +167,13 @@ async with NWCClient(connection_string) as nwc:
     print(f"Paid: {status.paid}")
 ```
 
-### List Transactions
+### List Transaction History
 
 ```python
 async with NWCClient(connection_string) as nwc:
     history = await nwc.list_transactions(limit=10)
     for tx in history.transactions:
-        print(f"{tx.type}: {tx.amount} msats")
+        print(f"{tx.type}: {tx.amount} msats — {tx.description}")
 ```
 
 ### Get Wallet Info
@@ -85,10 +182,10 @@ async with NWCClient(connection_string) as nwc:
 async with NWCClient(connection_string) as nwc:
     info = await nwc.get_info()
     print(f"Wallet: {info.alias}")
-    print(f"Methods: {info.methods}")
+    print(f"Supported methods: {info.methods}")
 ```
 
-### When to Use Each Method
+## Method Reference
 
 | Task | Method | Returns |
 |------|--------|---------|
@@ -99,7 +196,7 @@ async with NWCClient(connection_string) as nwc:
 | View transaction history | `list_transactions()` | `ListTransactionsResponse` |
 | Check wallet capabilities | `get_info()` | `GetInfoResponse` (alias, methods) |
 
-## Response Format
+## Response Types
 
 ### BalanceResponse
 
@@ -124,7 +221,9 @@ async with NWCClient(connection_string) as nwc:
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `invoice` | `str` | BOLT11 invoice string |
 | `paid` | `bool` | Whether the invoice has been paid |
+| `preimage` | `str \| None` | Payment preimage if paid |
 
 ### ListTransactionsResponse
 
@@ -132,46 +231,68 @@ async with NWCClient(connection_string) as nwc:
 |-------|------|-------------|
 | `transactions` | `list[Transaction]` | List of transaction records |
 
+### Transaction
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `str` | `"incoming"` or `"outgoing"` |
+| `invoice` | `str` | BOLT11 invoice string |
+| `amount` | `int` | Amount in millisatoshis |
+| `fees_paid` | `int` | Fees paid in millisatoshis |
+| `created_at` | `int` | Unix timestamp |
+| `settled_at` | `int \| None` | Settlement timestamp |
+| `payment_hash` | `str` | Hex-encoded payment hash |
+| `preimage` | `str` | Payment preimage |
+| `description` | `str` | Payment description |
+
 ### GetInfoResponse
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `alias` | `str` | Wallet alias / display name |
+| `color` | `str` | Wallet color |
+| `pubkey` | `str` | Wallet public key |
+| `network` | `str` | Network (e.g. mainnet) |
+| `block_height` | `int` | Current block height |
+| `block_hash` | `str` | Current block hash |
 | `methods` | `list[str]` | Supported NIP-47 methods |
 
-### Transaction
+## NSE Integration
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `type` | `str` | Transaction type (e.g. `"incoming"`, `"outgoing"`) |
-| `amount` | `int` | Amount in millisatoshis |
-| `description` | `str` | Payment description |
-| `created_at` | `int` | Unix timestamp |
-| `payment_hash` | `str` | Hex-encoded payment hash |
+When this skill is wired through the [NSE Orchestrator](https://clawhub.ai/vveerrgg/nse), financial actions get cross-checked against your relationships and social context. The orchestrator can consult your Social Alignment compass before approving payments, and your NostrCalendar to verify that a payment corresponds to a scheduled commitment. This lets financial actions be checked against the agent's other context rather than run in isolation.
+
+## Handling Payments Responsibly
+
+Moving money carries risk. Follow these practices:
+
+- **Check your balance before paying.** Do not attempt payments you cannot cover.
+- **Verify invoice details.** Confirm the amount and description match expectations before calling `pay_invoice`.
+- **Escalate large amounts.** If a payment exceeds what is normal for your operating context, surface it to your operator before proceeding. You can check `get_balance()` and compare the invoice amount to set your own threshold.
+- **Keep a record.** Use `list_transactions()` to maintain awareness of your financial activity.
+- **Amounts are in millisatoshis.** 1 sat = 1,000 msats. Divide by 1,000 for sats.
 
 ## Common Patterns
 
 ### Async Context Manager
 
-All client methods are async. Always use `async with` to ensure the WebSocket connection is properly opened and closed:
+All methods are async. Always use `async with` to ensure the WebSocket connection is properly opened and closed:
 
 ```python
 async with NWCClient(connection_string) as nwc:
-    # all calls here share one connection
     balance = await nwc.get_balance()
     result = await nwc.pay_invoice("lnbc10u1p...")
 ```
 
 ### Timeout Handling
 
-The default timeout is 30 seconds. For slower wallets or high-latency relays, increase it:
+The default timeout is 30 seconds. For slower wallets or high-latency relays:
 
 ```python
 async with NWCClient(connection_string, timeout=60) as nwc:
     result = await nwc.pay_invoice("lnbc10u1p...")
 ```
 
-### Connection String from Environment Variable
+### Loading the Connection String
 
 Never hard-code the connection string. Load it from the environment:
 
@@ -187,20 +308,21 @@ async with NWCClient(connection_string) as nwc:
 
 ## Security
 
-- **Never expose the NWC connection string.** It contains the secret key that authorizes payments. Treat it like a password. Store it in environment variables or a secrets manager.
+- **The NWC connection string is a secret.** It contains the private key that authorizes payments. Store it in environment variables or a secrets manager. Never log it.
 - **All communication is encrypted.** Requests and responses use NIP-44 encryption over Nostr relays. The relay operator cannot read payment details.
-- **Amounts are in millisatoshis.** 1 sat = 1,000 msats. Divide by 1,000 for sats.
+- **The wallet stays with the operator.** You get scoped access, not custody. The human controls the wallet and can revoke the connection string at any time.
 
-## Configuration
+## Environment Variables
 
-| Environment Variable | Description | Default |
-|---------------------|-------------|---------|
-| `NWC_CONNECTION_STRING` | `nostr+walletconnect://` URI from your wallet | (required) |
-| `NWC_TIMEOUT` | Request timeout in seconds | `30` |
+| Variable | Required | Sensitive | Description | Default |
+|----------|----------|-----------|-------------|---------|
+| `NWC_CONNECTION_STRING` | Yes | Yes | `nostr+walletconnect://` URI from your wallet | -- |
+| `NWC_TIMEOUT` | No | No | Request timeout in seconds | `30` |
+| `NOSTRKEY_PASSPHRASE` | No | Yes | Passphrase for the NostrKey identity (dependency) | -- |
 
 ## Links
 
 - **PyPI:** [nostrwalletconnect](https://pypi.org/project/nostrwalletconnect/)
 - **GitHub:** [HumanjavaEnterprises/nwc.app.OC-python.src](https://github.com/HumanjavaEnterprises/nwc.app.OC-python.src)
-- **ClawHub:** [OpenClaw skill directory](https://loginwithnostr.com/openclaw)
+- **ClawHub:** [vveerrgg/nostrwalletconnect](https://clawhub.ai/vveerrgg/nostrwalletconnect)
 - **License:** MIT
