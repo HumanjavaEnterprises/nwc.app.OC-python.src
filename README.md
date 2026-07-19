@@ -24,6 +24,8 @@ All communication is NIP-44 encrypted over Nostr relays. The relay operator sees
 pip install nostrwalletconnect
 ```
 
+> **v0.2.0 — part of the coordinated 2026-07 correctness release** (staged, pending PyPI publish). The whole Nostr library family was audited together and every package is now verified against a shared spine of known-answer test vectors (NIP-44 v2, NIP-49, NIP-19 TLV, BIP-340) so encode/decode bugs can't hide inside self-round-trip tests. This release brings NIP-47 encryption negotiation to spec, verifies wallet responses (kind/author/tag/signature) before trusting them, and fixes `lookup_invoice` paid detection. See [`CHANGELOG.md`](./CHANGELOG.md).
+
 This also installs [nostrkey](https://pypi.org/project/nostrkey/) as a dependency (for Nostr identity, signing, and encryption).
 
 ## Quick Start
