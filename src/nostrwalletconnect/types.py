@@ -29,11 +29,21 @@ class MakeInvoiceResponse:
 
 @dataclass
 class LookupInvoiceResponse:
-    """Response from lookup_invoice."""
+    """Response from lookup_invoice.
+
+    NIP-47 has no 'paid' field — settlement is derived: an invoice is
+    considered paid when the wallet reports a settled_at timestamp or a
+    payment preimage.
+    """
 
     invoice: str  # bolt11 payment request string
-    paid: bool
+    paid: bool  # derived: bool(settled_at) or bool(preimage)
     preimage: str | None = None
+    settled_at: int | None = None  # unix timestamp when settled
+    payment_hash: str = ""  # hex-encoded payment hash
+    amount: int = 0  # millisatoshis
+    fees_paid: int = 0  # millisatoshis
+    expires_at: int | None = None  # unix timestamp when the invoice expires
 
 
 @dataclass
@@ -72,8 +82,20 @@ class GetInfoResponse:
 
 
 @dataclass
-class NWCError:
-    """Error response from the wallet service."""
+class NWCError(Exception):
+    """Error raised for wallet service errors and NWC protocol failures.
 
-    code: str  # e.g. "INSUFFICIENT_BALANCE", "NOT_FOUND", "INTERNAL"
+    Raised by NWCClient when the wallet returns an error response, when the
+    wallet does not support a required encryption scheme, when a response
+    cannot be decrypted, or when no response arrives before the timeout.
+    """
+
+    code: str  # e.g. "INSUFFICIENT_BALANCE", "NOT_FOUND", "TIMEOUT", "UNSUPPORTED_ENCRYPTION"
     message: str
+
+    def __post_init__(self) -> None:
+        # Populate Exception.args so tracebacks and str() are meaningful.
+        super().__init__(f"{self.code}: {self.message}")
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.message}"

@@ -10,7 +10,7 @@ from typing import Any
 
 import websockets
 
-from nostrkey.events import UnsignedEvent, sign_event, NostrEvent
+from nostrkey.events import UnsignedEvent, sign_event, NostrEvent, verify_event
 from nostrkey.crypto import encrypt, decrypt
 from nostrkey.keys import private_key_to_public_key
 
@@ -39,7 +39,11 @@ class NWCClient:
     """Async client for Nostr Wallet Connect (NIP-47).
 
     Connects to a wallet service via a relay and sends encrypted payment
-    requests. All communication uses NIP-44 encryption over NIP-47 event kinds.
+    requests. Communication uses NIP-44 (nip44_v2) encryption over NIP-47
+    event kinds. Per NIP-47, NIP-44 may only be used when the wallet's
+    kind-13194 info event advertises it, so on connect the client fetches
+    that event and refuses NIP-04-only wallets (nostrkey has no NIP-04
+    implementation — NIP-04 fallback is a follow-up).
 
     Usage:
         from nostrwalletconnect import NWCClient
@@ -59,6 +63,7 @@ class NWCClient:
         self._conn = NWCConnection.parse(connection_string)
         self._timeout = timeout
         self._ws = None
+        self._negotiated_encryption: str | None = None
         try:
             self._client_pubkey = private_key_to_public_key(self._conn.secret)
         except Exception:
@@ -69,11 +74,141 @@ class NWCClient:
         # ssl context when the URI scheme is wss://, which validates certificates
         # against the system trust store. No explicit ssl= parameter is needed.
         self._ws = await websockets.connect(self._conn.relay)
+        try:
+            await self._negotiate_encryption()
+        except BaseException:
+            await self._ws.close()
+            self._ws = None
+            raise
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if self._ws:
             await self._ws.close()
+
+    async def _negotiate_encryption(self) -> None:
+        """Fetch the wallet's kind-13194 info event and negotiate encryption.
+
+        Per NIP-47, requests default to NIP-04; NIP-44 may only be used when
+        the wallet's info event advertises it via an ['encryption', ...] tag.
+        This client only implements NIP-44 (nip44_v2, via nostrkey), so it
+        raises NWCError for wallets that do not advertise nip44_v2.
+
+        Raises:
+            NWCError: If the info event is missing, does not advertise
+                nip44_v2, or the relay does not answer within the timeout.
+        """
+        sub_id = f"nwcinfo-{uuid.uuid4().hex[:8]}"
+        sub_filter = {
+            "kinds": [NWC_INFO_KIND],
+            "authors": [self._conn.wallet_pubkey],
+            "limit": 1,
+        }
+        await self._ws.send(json.dumps(["REQ", sub_id, sub_filter]))
+
+        schemes: list[str] | None = None
+        deadline = time.monotonic() + self._timeout
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    raw = await asyncio.wait_for(self._ws.recv(), timeout=remaining)
+                except asyncio.TimeoutError:
+                    raise NWCError(
+                        code="TIMEOUT",
+                        message=(
+                            f"No wallet info event (kind {NWC_INFO_KIND}) from relay "
+                            f"within {self._timeout}s"
+                        ),
+                    ) from None
+
+                try:
+                    data = json.loads(raw)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                if not isinstance(data, list) or len(data) < 2 or data[1] != sub_id:
+                    continue
+
+                if data[0] == "EOSE":
+                    break  # no (valid) stored info event on this relay
+
+                if data[0] == "EVENT" and len(data) >= 3 and isinstance(data[2], dict):
+                    info = self._validated_event(data[2], expected_kind=NWC_INFO_KIND)
+                    if info is None:
+                        continue  # forged/malformed info event — ignore
+                    schemes = []
+                    for tag in info.tags:
+                        if len(tag) >= 2 and tag[0] == "encryption":
+                            # Space-separated list of supported schemes
+                            schemes.extend(tag[1].split())
+                    break
+        finally:
+            await self._ws.send(json.dumps(["CLOSE", sub_id]))
+
+        if schemes is None:
+            raise NWCError(
+                code="UNSUPPORTED_ENCRYPTION",
+                message=(
+                    "Wallet info event (kind 13194) not found on relay — cannot "
+                    "confirm NIP-44 support. Per NIP-47 the default is NIP-04, "
+                    "which this client does not implement (nostrkey has no NIP-04 "
+                    "support yet — NIP-04 fallback is a planned follow-up)."
+                ),
+            )
+        if "nip44_v2" not in schemes:
+            raise NWCError(
+                code="UNSUPPORTED_ENCRYPTION",
+                message=(
+                    "Wallet only supports NIP-04 encryption (info event does not "
+                    "advertise nip44_v2). This client requires nip44_v2 — nostrkey "
+                    "has no NIP-04 implementation yet (planned follow-up)."
+                ),
+            )
+        self._negotiated_encryption = "nip44_v2"
+
+    def _validated_event(
+        self,
+        raw_event: dict,
+        expected_kind: int,
+        request_id: str | None = None,
+    ) -> NostrEvent | None:
+        """Validate a raw event dict received from the relay.
+
+        Checks structure, kind, that the author is the wallet pubkey, an
+        ['e', request_id] tag when request_id is given, and the BIP-340
+        signature over the recomputed event id.
+
+        Returns:
+            The parsed NostrEvent, or None if any check fails.
+        """
+        try:
+            event = NostrEvent(
+                id=raw_event["id"],
+                pubkey=raw_event["pubkey"],
+                created_at=raw_event["created_at"],
+                kind=raw_event["kind"],
+                tags=raw_event["tags"],
+                content=raw_event["content"],
+                sig=raw_event["sig"],
+            )
+        except (KeyError, TypeError):
+            return None
+        if event.kind != expected_kind:
+            return None
+        if event.pubkey != self._conn.wallet_pubkey:
+            return None
+        if request_id is not None and not any(
+            len(tag) >= 2 and tag[0] == "e" and tag[1] == request_id for tag in event.tags
+        ):
+            return None
+        try:
+            if not verify_event(event):
+                return None
+        except Exception:
+            return None
+        return event
 
     async def _send_request(self, method: str, params: dict[str, Any] | None = None) -> dict:
         """Send an encrypted NIP-47 request and wait for the response.
@@ -86,8 +221,9 @@ class NWCClient:
             Parsed result dict from the wallet response.
 
         Raises:
-            RuntimeError: If not connected or wallet returns an error.
-            TimeoutError: If no response within timeout.
+            RuntimeError: If not connected or the relay misbehaves.
+            NWCError: If the wallet returns an error, the response cannot be
+                decrypted, or no valid response arrives within the timeout.
         """
         if not self._ws:
             raise RuntimeError("Not connected — use 'async with NWCClient(uri) as nwc:'")
@@ -105,11 +241,16 @@ class NWCClient:
             plaintext=plaintext,
         )
 
-        # Build and sign the NIP-47 request event (kind 23194)
+        # Build and sign the NIP-47 request event (kind 23194).
+        # The ['encryption', 'nip44_v2'] tag is required by NIP-47 when using
+        # NIP-44 — without it, wallets must assume NIP-04.
         event = UnsignedEvent(
             kind=NWC_REQUEST_KIND,
             content=ciphertext,
-            tags=[["p", self._conn.wallet_pubkey]],
+            tags=[
+                ["p", self._conn.wallet_pubkey],
+                ["encryption", "nip44_v2"],
+            ],
         )
         signed = sign_event(self._conn.secret, event)
 
@@ -146,17 +287,37 @@ class NWCClient:
 
                 if data[0] == "EVENT" and data[1] == sub_id:
                     if len(data) < 3 or not isinstance(data[2], dict):
-                        raise RuntimeError("Malformed EVENT message from relay")
-                    response_event = data[2]
-                    if "content" not in response_event:
-                        raise RuntimeError("EVENT message missing 'content' field")
+                        continue  # malformed EVENT message — keep waiting
 
-                    # Decrypt the response content
-                    response_plaintext = decrypt(
-                        recipient_nsec=self._conn.secret,
-                        sender_npub=self._conn.wallet_pubkey,
-                        ciphertext=response_event["content"],
+                    # Verify the response before trusting it: correct kind,
+                    # authored by the wallet, tagged to OUR request id, and a
+                    # valid BIP-340 signature. Anything else (forged, replayed
+                    # under this subscription, or malformed) is skipped so the
+                    # loop keeps waiting for the genuine response.
+                    response_event = self._validated_event(
+                        data[2],
+                        expected_kind=NWC_RESPONSE_KIND,
+                        request_id=signed.id,
                     )
+                    if response_event is None:
+                        continue
+
+                    # Decrypt the response content with the negotiated scheme
+                    try:
+                        response_plaintext = decrypt(
+                            self._conn.secret,
+                            self._conn.wallet_pubkey,
+                            response_event.content,
+                        )
+                    except Exception as exc:
+                        await self._ws.send(json.dumps(["CLOSE", sub_id]))
+                        raise NWCError(
+                            code="DECRYPTION_FAILED",
+                            message=(
+                                "Could not decrypt wallet response as NIP-44 "
+                                f"(nip44_v2) — possible encryption scheme mismatch: {exc}"
+                            ),
+                        ) from exc
 
                     try:
                         result = json.loads(response_plaintext)
@@ -187,7 +348,10 @@ class NWCClient:
             pass
 
         await self._ws.send(json.dumps(["CLOSE", sub_id]))
-        raise TimeoutError(f"No response from wallet within {self._timeout}s for method '{method}'")
+        raise NWCError(
+            code="TIMEOUT",
+            message=f"No valid response from wallet within {self._timeout}s for method '{method}'",
+        )
 
     # ── Public API ──────────────────────────────────────────────────
 
@@ -291,10 +455,19 @@ class NWCClient:
         if not params:
             raise ValueError("Either payment_hash or invoice must be provided")
         result = await self._send_request("lookup_invoice", params)
+        # NIP-47 has no 'paid' field — settlement is signalled by settled_at
+        # (and a preimage once the payment completes).
+        settled_at = result.get("settled_at")
+        paid = bool(settled_at) or bool(result.get("preimage"))
         return LookupInvoiceResponse(
             invoice=result.get("invoice", ""),
-            paid=result.get("paid", False),
+            paid=paid,
             preimage=result.get("preimage"),
+            settled_at=settled_at,
+            payment_hash=result.get("payment_hash", ""),
+            amount=result.get("amount", 0),
+            fees_paid=result.get("fees_paid", 0),
+            expires_at=result.get("expires_at"),
         )
 
     async def list_transactions(

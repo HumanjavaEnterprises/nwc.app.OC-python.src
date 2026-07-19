@@ -13,7 +13,7 @@ async def main():
             amount=1_000_000,
             description="Payment for AI-generated content",
         )
-        print(f"Share this invoice to receive payment:")
+        print("Share this invoice to receive payment:")
         print(f"  {invoice.invoice}")
         print(f"  Payment hash: {invoice.payment_hash}")
 
