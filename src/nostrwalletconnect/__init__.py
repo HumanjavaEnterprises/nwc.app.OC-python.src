@@ -4,7 +4,7 @@ from nostrwalletconnect.client import NWCClient
 from nostrwalletconnect.connection import NWCConnection
 from nostrwalletconnect.types import NWCError
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = [
     "NWCClient",
     "NWCConnection",
