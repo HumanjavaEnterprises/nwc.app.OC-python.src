@@ -1,7 +1,7 @@
 ---
 name: nostrwalletconnect
 description: Nostr Wallet Connect (NIP-47) SDK for AI agents. Pay Lightning invoices, check balance and create invoices via an NWC wallet that supports NIP-44 (nip44_v2) encryption.
-version: 0.2.0
+version: 0.2.2
 metadata:
   openclaw:
     requires:

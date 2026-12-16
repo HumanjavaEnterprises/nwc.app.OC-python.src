@@ -4,15 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nostrwalletconnect"
-version = "0.2.1"
-description = "Nostr Wallet Connect (NIP-47) SDK for OpenClaw AI entities — pay invoices, check balance, create invoices"
+version = "0.2.2"
+description = "Nostr Wallet Connect (NIP-47) SDK for AI agents: pay invoices, check balance, create invoices"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [
     { name = "Humanjava Enterprises", email = "dev@humanjava.com" },
 ]
-keywords = ["nostr", "nwc", "wallet-connect", "lightning", "nip-47", "ai", "openclaw"]
+keywords = ["nostr", "nwc", "wallet-connect", "lightning", "nip-47", "ai"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -26,6 +26,7 @@ classifiers = [
 ]
 dependencies = [
     "nostrkey>=0.3.5",
+    "websockets>=14.0,<17.0",
 ]
 
 [project.optional-dependencies]
@@ -36,9 +37,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://loginwithnostr.com/python-agents"
+Homepage = "https://nse.dev/nostrwalletconnect.html"
 Repository = "https://github.com/HumanjavaEnterprises/nwc.app.OC-python.src"
-Documentation = "https://loginwithnostr.com/python-agents"
+Documentation = "https://nse.dev/nostrwalletconnect.html"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nostrwalletconnect"]

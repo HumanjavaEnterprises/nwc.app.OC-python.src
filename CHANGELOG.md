@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2 (2026-12-16)
+
+### Changed
+
+- Declared `websockets>=14.0,<17.0` as a direct runtime dependency (it is
+  imported by `client.py`; range matches `nostrkey`).
+- ClawHub `SKILL.md` and `metadata.json` versions brought in line with the
+  package.
+- Dropped OpenClaw framing from package metadata and docs; Homepage and
+  Documentation now point to https://nse.dev/nostrwalletconnect.html.
+
 ## 0.2.1 — 2026-07-21
 
 ### Security

@@ -1,8 +1,8 @@
-# NostrWalletConnect for OpenClaw
+# NostrWalletConnect
 
 **Give your AI access to a Lightning wallet.**
 
-A Python SDK for OpenClaw AI entities to connect to an NWC wallet that supports NIP-44 encryption and send payments, check balance, create invoices, and list transactions over the Nostr protocol via NIP-47. See [Wallet Compatibility and Errors](#wallet-compatibility-and-errors).
+A Python SDK for AI agents to connect to an NWC wallet that supports NIP-44 encryption and send payments, check balance, create invoices, and list transactions over the Nostr protocol via NIP-47. See [Wallet Compatibility and Errors](#wallet-compatibility-and-errors).
 
 ## Why?
 
@@ -105,9 +105,9 @@ Responses are only accepted when they are kind 23195, authored by the wallet pub
 
 Built on top of nostrkey which implements NIP-01, NIP-19, NIP-44.
 
-## OpenClaw Skill (ClawHub)
+## ClawHub Skill
 
-This repo includes an OpenClaw skill in `clawhub/` so AI agents can discover and use NostrWalletConnect directly from the [ClawHub registry](https://clawhub.ai/).
+This repo includes a skill in `clawhub/` so AI agents can discover and use NostrWalletConnect directly from the [ClawHub registry](https://clawhub.ai/).
 
 ```bash
 clawhub install nostrwalletconnect

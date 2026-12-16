@@ -1,7 +1,7 @@
 # CLAUDE.md — nostrwalletconnect
 
 ## What this is
-Nostr Wallet Connect (NIP-47) SDK — pay invoices, check balance, create invoices. Part of the open-source OpenClaw Nostr toolkit. MIT licensed.
+Nostr Wallet Connect (NIP-47) SDK — pay invoices, check balance, create invoices. Part of NSE (Nostr Secure Enclave), see https://nse.dev. MIT licensed.
 
 ## Install
 ```
@@ -22,6 +22,6 @@ python -m build         # sdist + wheel
 - `clawhub/` — ClawHub skill metadata (SKILL.md, metadata.json)
 
 ## Conventions
-- Python + pyproject (hatchling). The only declared runtime dependency is `nostrkey` (signing and NIP-44 encryption); `websockets` is imported directly but arrives through `nostrkey`.
+- Python + pyproject (hatchling). Declared runtime dependencies are `nostrkey` (signing and NIP-44 encryption) and `websockets` (imported directly by `client.py`; range matches nostrkey's).
 - The client requires the wallet to advertise `nip44_v2`; there is no NIP-04 fallback. Failures surface as `NWCError` with a `code`.
 - Public, MIT-licensed, open source.
