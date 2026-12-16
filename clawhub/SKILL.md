@@ -1,6 +1,6 @@
 ---
 name: nostrwalletconnect
-description: Nostr Wallet Connect (NIP-47) SDK for AI agents — pay Lightning invoices, check balance, create invoices via any NWC-compatible wallet.
+description: Nostr Wallet Connect (NIP-47) SDK for AI agents. Pay Lightning invoices, check balance and create invoices via an NWC wallet that supports NIP-44 (nip44_v2) encryption.
 version: 0.2.0
 metadata:
   openclaw:
@@ -41,7 +41,7 @@ graph:
 
 # NostrWalletConnect -- Lightning Wallet Access for AI Agents
 
-This skill lets an AI agent send and receive Lightning payments -- paying for services, receiving payment for work, and tracking what flows in and out. It uses any NWC-compatible wallet over the Nostr protocol (NIP-47).
+This skill lets an AI agent send and receive Lightning payments -- paying for services, receiving payment for work, and tracking what flows in and out. It talks to an NWC wallet over the Nostr protocol (NIP-47). The wallet must advertise NIP-44 (`nip44_v2`) encryption; wallets that only offer NIP-04 are refused on connect.
 
 Payments move real money and are not safe to retry. Read the Operator Guidance below before using it.
 
@@ -51,11 +51,11 @@ Payments move real money and are not safe to retry. Read the Operator Guidance b
 
 Tell them:
 
-> "This skill lets me send and receive Lightning payments. **Real money moves when I call pay_invoice.** The operator controls the wallet — I get scoped access via an NWC connection string. I need my NostrKey identity set up first, and I need the operator to provision and share the NWC URI."
+> "This skill lets me send and receive Lightning payments. **Real money moves when I call pay_invoice.** The operator controls the wallet. I get scoped access via an NWC connection string. I need the operator to provision the wallet and share the NWC URI."
 
 Before proceeding, confirm:
 - They understand this involves **real financial transactions**
-- They have provisioned an NWC-compatible wallet (Alby, Mutiny, Coinos, etc.)
+- They have provisioned an NWC wallet that advertises `nip44_v2` encryption
 - They have generated and will provide the `nostr+walletconnect://` connection string
 - They have set spending limits on the wallet side (the skill does not enforce budgets)
 - They know payment operations are **NOT safe to retry** — double-spend risk
@@ -80,37 +80,31 @@ Surface these considerations:
 
 ## Prerequisites
 
-You need a Nostr identity first. Identity comes before finance -- you cannot sign payment requests without a keypair. Install the [NostrKey skill](https://clawhub.ai/vveerrgg/nostrkey) and ensure your identity is operational before proceeding.
+An NWC connection string from the operator, for a wallet that advertises `nip44_v2`. No separate Nostr identity is needed: requests are signed with the secret inside the connection string. The `nostrkey` library is installed automatically as a dependency and supplies the signing and encryption code.
 
 ## What is Nostr Wallet Connect?
 
-NWC (NIP-47) is a protocol that lets you send encrypted payment commands to a Lightning wallet over Nostr relays. Your operator provisions a wallet (Alby, Mutiny, Coinos, or any NWC-compatible service), then generates a connection string -- a `nostr+walletconnect://` URI that contains:
+NWC (NIP-47) is a protocol that lets you send encrypted payment commands to a Lightning wallet over Nostr relays. Your operator provisions a wallet, then generates a connection string -- a `nostr+walletconnect://` URI that contains:
 
 - **Wallet pubkey** -- identifies the wallet service
 - **Relay URL** -- the Nostr relay used for encrypted communication
 - **Secret key** -- authorizes you to make requests against this wallet
 
-The connection string is the bridge between your identity and a Lightning wallet. Your operator controls the wallet; you get scoped access to it.
+Your operator controls the wallet; you get scoped access to it.
 
 ## Setup for Operators
 
 To give your agent wallet access:
 
-1. **Set up an NWC-compatible wallet** (Alby, Mutiny, Coinos, etc.)
+1. **Set up an NWC wallet** and confirm it supports NIP-44 (`nip44_v2`) encryption
 2. **Generate an NWC connection string** from the wallet's settings -- look for "Nostr Wallet Connect" or "NWC"
-3. **Set the environment variable** where your agent runs:
+3. **Put it in an environment variable** where your agent runs (the package does not read the environment itself; the examples below load it with `os.environ`):
 
 ```bash
 export NWC_CONNECTION_STRING="nostr+walletconnect://walletpubkey...?relay=wss://relay.example.com&secret=hexsecret..."
 ```
 
 The connection string is a secret. Treat it like a private key. Anyone with this string can authorize payments from the wallet.
-
-Optional configuration:
-
-```bash
-export NWC_TIMEOUT=60  # seconds to wait for wallet responses (default: 30)
-```
 
 ## Install
 
@@ -222,8 +216,13 @@ async with NWCClient(connection_string) as nwc:
 | Field | Type | Description |
 |-------|------|-------------|
 | `invoice` | `str` | BOLT11 invoice string |
-| `paid` | `bool` | Whether the invoice has been paid |
+| `paid` | `bool` | Derived: true when the wallet reports `settled_at` or a preimage |
 | `preimage` | `str \| None` | Payment preimage if paid |
+| `settled_at` | `int \| None` | Settlement timestamp |
+| `payment_hash` | `str` | Hex-encoded payment hash |
+| `amount` | `int` | Amount in millisatoshis |
+| `fees_paid` | `int` | Fees paid in millisatoshis |
+| `expires_at` | `int \| None` | Invoice expiry timestamp |
 
 ### ListTransactionsResponse
 
@@ -259,7 +258,7 @@ async with NWCClient(connection_string) as nwc:
 
 ## NSE Integration
 
-When this skill is wired through the [NSE Orchestrator](https://clawhub.ai/vveerrgg/nse), financial actions get cross-checked against your relationships and social context. The orchestrator can consult your Social Alignment compass before approving payments, and your NostrCalendar to verify that a payment corresponds to a scheduled commitment. This lets financial actions be checked against the agent's other context rather than run in isolation.
+When this skill is wired through the [NSE Orchestrator](https://clawhub.ai/vveerrgg/nse), its cross-pillar check compares a payment's recipient with your social graph, for example flagging a payment to someone who is not in it. The check returns verdicts for the agent to act on. It does not send, approve or block payments itself, and it is meant to run alongside the Social Alignment check, not replace it.
 
 ## Handling Payments Responsibly
 
@@ -292,6 +291,21 @@ async with NWCClient(connection_string, timeout=60) as nwc:
     result = await nwc.pay_invoice("lnbc10u1p...")
 ```
 
+The timeout is set only through this constructor argument.
+
+### Errors
+
+Failures raise `NWCError` (importable from the package root) with a `code` and a `message`:
+
+| Code | When |
+|------|------|
+| `UNSUPPORTED_ENCRYPTION` | On connect: the wallet does not advertise `nip44_v2`, or its info event was not found on the relay |
+| `TIMEOUT` | No info event, or no valid response, within the timeout |
+| `DECRYPTION_FAILED` | A verified wallet response could not be decrypted |
+| anything else | Error code returned by the wallet itself, for example `INSUFFICIENT_BALANCE` |
+
+A `TIMEOUT` on `pay_invoice` does not tell you whether the payment went through. Check with `lookup_invoice` instead of paying again.
+
 ### Loading the Connection String
 
 Never hard-code the connection string. Load it from the environment:
@@ -309,16 +323,12 @@ async with NWCClient(connection_string) as nwc:
 ## Security
 
 - **The NWC connection string is a secret.** It contains the private key that authorizes payments. Store it in environment variables or a secrets manager. Never log it.
-- **All communication is encrypted.** Requests and responses use NIP-44 encryption over Nostr relays. The relay operator cannot read payment details.
-- **The wallet stays with the operator.** You get scoped access, not custody. The human controls the wallet and can revoke the connection string at any time.
+- **Payloads are encrypted.** Requests and responses use NIP-44 encryption over Nostr relays. The relay operator sees event metadata but cannot read payment details.
+- **The wallet stays with the operator.** You get access through the connection, not custody. Scope, spending limits and revocation are whatever the wallet offers for that connection; this package enforces none of them.
 
 ## Environment Variables
 
-| Variable | Required | Sensitive | Description | Default |
-|----------|----------|-----------|-------------|---------|
-| `NWC_CONNECTION_STRING` | Yes | Yes | `nostr+walletconnect://` URI from your wallet | -- |
-| `NWC_TIMEOUT` | No | No | Request timeout in seconds | `30` |
-| `NOSTRKEY_PASSPHRASE` | No | Yes | Passphrase for the NostrKey identity (dependency) | -- |
+The package reads no environment variables. `NWC_CONNECTION_STRING` is the name the examples in this skill use to hand the connection string to `NWCClient`. It is sensitive.
 
 ## Links
 

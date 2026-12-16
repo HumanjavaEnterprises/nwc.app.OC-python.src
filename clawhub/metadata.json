@@ -2,7 +2,7 @@
   "slug": "nostrwalletconnect",
   "name": "NostrWalletConnect",
   "version": "0.2.0",
-  "summary": "Nostr Wallet Connect (NIP-47) SDK for AI agents — pay Lightning invoices, check balance, create invoices via any NWC-compatible wallet",
+  "summary": "Nostr Wallet Connect (NIP-47) SDK for AI agents: pay Lightning invoices, check balance, create invoices via an NWC wallet that supports NIP-44 (nip44_v2) encryption",
   "author": {
     "name": "Humanjava Enterprises",
     "url": "https://clawhub.ai/vveerrgg/nostrwalletconnect"
@@ -28,26 +28,13 @@
     "python": ">=3.10"
   },
   "dependencies": [
-    "nostrkey>=0.1.1"
+    "nostrkey>=0.3.5"
   ],
   "env": [
     {
       "name": "NWC_CONNECTION_STRING",
-      "description": "nostr+walletconnect:// URI from your NWC-compatible wallet — contains wallet pubkey, relay URL, and secret key",
+      "description": "nostr+walletconnect:// URI from your NWC wallet. Contains wallet pubkey, relay URL, and secret key. Read by the skill examples, not by the package itself.",
       "required": true,
-      "sensitive": true
-    },
-    {
-      "name": "NWC_TIMEOUT",
-      "description": "Request timeout in seconds for wallet responses",
-      "required": false,
-      "sensitive": false,
-      "default": "30"
-    },
-    {
-      "name": "NOSTRKEY_PASSPHRASE",
-      "description": "Passphrase for the NostrKey identity (used by the nostrkey dependency for key operations)",
-      "required": false,
       "sensitive": true
     }
   ],

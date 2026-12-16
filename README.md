@@ -2,7 +2,7 @@
 
 **Give your AI access to a Lightning wallet.**
 
-A Python SDK for OpenClaw AI entities to connect to any NWC-compatible wallet and send payments, check balance, create invoices, and list transactions — all over the Nostr protocol via NIP-47.
+A Python SDK for OpenClaw AI entities to connect to an NWC wallet that supports NIP-44 encryption and send payments, check balance, create invoices, and list transactions over the Nostr protocol via NIP-47. See [Wallet Compatibility and Errors](#wallet-compatibility-and-errors).
 
 ## Why?
 
@@ -16,7 +16,7 @@ AI agents that can pay for things — API calls, compute, storage, services from
 - **Verify payments** — look up whether an invoice was paid and get the preimage.
 - **View transaction history** — audit trail of all payments sent and received.
 
-All communication is NIP-44 encrypted over Nostr relays. The relay operator sees nothing but ciphertext.
+Request and response payloads are NIP-44 encrypted. The relay operator sees event metadata (pubkeys, kinds, timing) but not the payment details.
 
 ## Install
 
@@ -24,7 +24,7 @@ All communication is NIP-44 encrypted over Nostr relays. The relay operator sees
 pip install nostrwalletconnect
 ```
 
-> **v0.2.0 — part of the coordinated 2026-07 correctness release** (staged, pending PyPI publish). The whole Nostr library family was audited together and every package is now verified against a shared spine of known-answer test vectors (NIP-44 v2, NIP-49, NIP-19 TLV, BIP-340) so encode/decode bugs can't hide inside self-round-trip tests. This release brings NIP-47 encryption negotiation to spec, verifies wallet responses (kind/author/tag/signature) before trusting them, and fixes `lookup_invoice` paid detection. See [`CHANGELOG.md`](./CHANGELOG.md).
+Release history is in [`CHANGELOG.md`](./CHANGELOG.md).
 
 This also installs [nostrkey](https://pypi.org/project/nostrkey/) as a dependency (for Nostr identity, signing, and encryption).
 
@@ -82,11 +82,26 @@ async with NWCClient(NWC_URI) as nwc:
         print(f"  {direction} {tx.amount // 1000} sats")
 ```
 
+## Wallet Compatibility and Errors
+
+Not every NWC wallet works. On connect the client fetches the wallet's kind-13194 info event and requires it to advertise `nip44_v2` encryption. If the info event is missing from the relay, or the wallet only offers NIP-04, `async with NWCClient(...)` raises `NWCError` with code `UNSUPPORTED_ENCRYPTION` before any request is sent. There is no NIP-04 fallback.
+
+`NWCError` (importable from the package root) carries a `code` and a `message`:
+
+| Code | When |
+|------|------|
+| `UNSUPPORTED_ENCRYPTION` | Wallet does not advertise `nip44_v2`, or its info event was not found |
+| `TIMEOUT` | No info event, or no valid response, within the timeout (default 30 seconds, set with `NWCClient(uri, timeout=...)`) |
+| `DECRYPTION_FAILED` | A verified wallet response could not be decrypted |
+| anything else | Error code returned by the wallet itself, for example `INSUFFICIENT_BALANCE` |
+
+Responses are only accepted when they are kind 23195, authored by the wallet pubkey, tagged to the request, and carry a valid signature. Anything else is ignored until the timeout.
+
 ## NIP Implemented
 
 | NIP | What | Status |
 |-----|------|--------|
-| NIP-47 | Nostr Wallet Connect | Implemented |
+| NIP-47 | Nostr Wallet Connect | Client side, `nip44_v2` encryption only |
 
 Built on top of nostrkey which implements NIP-01, NIP-19, NIP-44.
 

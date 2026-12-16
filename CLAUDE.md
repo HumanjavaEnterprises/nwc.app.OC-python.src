@@ -22,5 +22,6 @@ python -m build         # sdist + wheel
 - `clawhub/` — ClawHub skill metadata (SKILL.md, metadata.json)
 
 ## Conventions
-- Python + pyproject (hatchling). Pure-Python crypto (`cryptography`), zero native build deps.
+- Python + pyproject (hatchling). The only declared runtime dependency is `nostrkey` (signing and NIP-44 encryption); `websockets` is imported directly but arrives through `nostrkey`.
+- The client requires the wallet to advertise `nip44_v2`; there is no NIP-04 fallback. Failures surface as `NWCError` with a `code`.
 - Public, MIT-licensed, open source.
